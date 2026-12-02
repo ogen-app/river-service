@@ -84,12 +84,12 @@ func TestRegistryWithoutOgenIsEmpty(t *testing.T) {
 func TestHousekeepingSchedule(t *testing.T) {
 	reg := queue.NewRegistry()
 	registerHousekeeping(reg, &config.Config{NotificationsCleanupEvery: 24 * time.Hour}, &fakeMaintenance{})
-	if reg.Len() != 5 {
-		t.Errorf("kinds = %d, want 5", reg.Len())
+	if reg.Len() != 6 {
+		t.Errorf("kinds = %d, want 6", reg.Len())
 	}
 	// PENDING_UPLOAD_SWEEP_INTERVAL is zero here, so that sweep is off.
-	if n := len(reg.PeriodicJobs()); n != 4 {
-		t.Errorf("scheduled sweeps = %d, want 4", n)
+	if n := len(reg.PeriodicJobs()); n != 5 {
+		t.Errorf("scheduled sweeps = %d, want 5", n)
 	}
 }
 
