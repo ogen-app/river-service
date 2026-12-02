@@ -20,6 +20,9 @@ const (
 	postLogCleanupEvery       = time.Hour
 	loginSecurityCleanupEvery = 24 * time.Hour
 	pluginPairingCleanupEvery = 15 * time.Minute
+	// A pass renders up to 40 images; once the backlog is empty it is one
+	// indexed query.
+	displayCopyBackfillEvery = 5 * time.Minute
 )
 
 // sweepTimeout bounds one pass, inside the deploy drain window.
@@ -75,6 +78,13 @@ type SweepPendingUploadsArgs struct{}
 func (SweepPendingUploadsArgs) Kind() string                 { return "sweep_pending_uploads" }
 func (SweepPendingUploadsArgs) InsertOpts() river.InsertOpts { return sweepOpts() }
 
+// BackfillDisplayCopiesArgs renders the small display copy of post images
+// that have none.
+type BackfillDisplayCopiesArgs struct{}
+
+func (BackfillDisplayCopiesArgs) Kind() string                 { return "backfill_display_copies" }
+func (BackfillDisplayCopiesArgs) InsertOpts() river.InsertOpts { return sweepOpts() }
+
 // Maintenance is the part of ogen's MaintenanceService a sweep calls.
 type Maintenance interface {
 	Run(ctx context.Context, in *jobrpcv1.RunRequest, opts ...grpc.CallOption) (*jobrpcv1.RunResponse, error)
@@ -99,4 +109,5 @@ func registerHousekeeping(reg *queue.Registry, cfg *config.Config, rpc Maintenan
 	queue.RegisterPeriodic(reg, &sweepWorker[CleanupLoginSecurityArgs]{rpc: rpc}, loginSecurityCleanupEvery, CleanupLoginSecurityArgs{})
 	queue.RegisterPeriodic(reg, &sweepWorker[CleanupPluginPairingsArgs]{rpc: rpc}, pluginPairingCleanupEvery, CleanupPluginPairingsArgs{})
 	queue.RegisterPeriodic(reg, &sweepWorker[SweepPendingUploadsArgs]{rpc: rpc}, cfg.PendingUploadSweepInterval, SweepPendingUploadsArgs{})
+	queue.RegisterPeriodic(reg, &sweepWorker[BackfillDisplayCopiesArgs]{rpc: rpc}, displayCopyBackfillEvery, BackfillDisplayCopiesArgs{})
 }
