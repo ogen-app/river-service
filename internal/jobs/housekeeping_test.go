@@ -138,7 +138,7 @@ func TestSweepsRunOnStart(t *testing.T) {
 		_ = client.Stop(stopCtx)
 	})
 
-	want := []string{"cleanup_login_security", "cleanup_notifications", "cleanup_plugin_pairings", "cleanup_post_logs", "sweep_pending_uploads"}
+	want := []string{"backfill_display_copies", "cleanup_login_security", "cleanup_notifications", "cleanup_plugin_pairings", "cleanup_post_logs", "sweep_pending_uploads"}
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		got := rpc.ran()
