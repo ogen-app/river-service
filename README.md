@@ -20,7 +20,7 @@ is refused by `Enqueue` with `UNIMPLEMENTED`, and ogen keeps it in its outbox.
 
 | Family | Kinds | State |
 | --- | --- | --- |
-| Housekeeping | `cleanup_post_logs`, `cleanup_notifications`, `cleanup_login_security`, `cleanup_plugin_pairings`, `sweep_pending_uploads`, `backfill_display_copies`, `cleanup_feedback_attachments` | Scheduled here; each pass runs in ogen via `MaintenanceService.Run` |
+| Housekeeping | `cleanup_post_logs`, `cleanup_notifications`, `cleanup_login_security`, `cleanup_plugin_pairings`, `sweep_pending_uploads`, `backfill_display_copies`, `cleanup_feedback_attachments`, `feedback_reply_emails` | Scheduled here; each pass runs in ogen via `MaintenanceService.Run` |
 | Email | `send_email`, `cleanup_email_logs` | ogen prepares and renders (`EmailJobService.PrepareEmail`), river-service sends through Resend with a leased key, ogen records the outcome (`RecordEmailOutcome`). The log sweep runs in ogen. |
 | Harbor webhook | `notify_harbor_tenant_registered`, `notify_harbor_receipt_received` | Runs here; one worker posts each event to `HARBOR_WEBHOOK_URL` signed with a key leased from ogen. The payload is the event and one id (`tenant.registered` with the tenant id, `receipt.received` with the Resend email id); no email content rides in the job. |
 | Zernio lifecycle | `bootstrap_zernio_profile`, `teardown_zernio_profile`, `detect_expiring_connections` (fans out into `detect_expiring_connections_tenant`), `cleanup_zernio_connect_sessions` | Step-run jobs (below): Zernio calls go out from here with a key leased from ogen, and ogen plans each one and applies the result (`JobStepService.Step`). The connect-session sweep runs in ogen. |
