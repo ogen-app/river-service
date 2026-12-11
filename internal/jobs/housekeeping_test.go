@@ -84,12 +84,12 @@ func TestRegistryWithoutOgenIsEmpty(t *testing.T) {
 func TestHousekeepingSchedule(t *testing.T) {
 	reg := queue.NewRegistry()
 	registerHousekeeping(reg, &config.Config{NotificationsCleanupEvery: 24 * time.Hour}, &fakeMaintenance{})
-	if reg.Len() != 7 {
-		t.Errorf("kinds = %d, want 7", reg.Len())
+	if reg.Len() != 8 {
+		t.Errorf("kinds = %d, want 8", reg.Len())
 	}
 	// PENDING_UPLOAD_SWEEP_INTERVAL is zero here, so that sweep is off.
-	if n := len(reg.PeriodicJobs()); n != 6 {
-		t.Errorf("scheduled sweeps = %d, want 6", n)
+	if n := len(reg.PeriodicJobs()); n != 7 {
+		t.Errorf("scheduled sweeps = %d, want 7", n)
 	}
 }
 
@@ -138,7 +138,7 @@ func TestSweepsRunOnStart(t *testing.T) {
 		_ = client.Stop(stopCtx)
 	})
 
-	want := []string{"backfill_display_copies", "cleanup_feedback_attachments", "cleanup_login_security", "cleanup_notifications", "cleanup_plugin_pairings", "cleanup_post_logs", "sweep_pending_uploads"}
+	want := []string{"backfill_display_copies", "cleanup_feedback_attachments", "cleanup_login_security", "cleanup_notifications", "cleanup_plugin_pairings", "cleanup_post_logs", "feedback_reply_emails", "sweep_pending_uploads"}
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		got := rpc.ran()
