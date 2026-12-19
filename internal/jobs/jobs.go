@@ -72,9 +72,6 @@ func newActions(cfg *config.Config, keys actions.Keys) *actions.Executor {
 			upstreamFirecrawl:    {BaseURL: cfg.FirecrawlBaseURL, Credential: credentials.Firecrawl, Header: "Authorization", Prefix: "Bearer ", Timeout: cfg.FirecrawlHTTPTimeout},
 			upstreamPolar:        {BaseURL: cfg.PolarBaseURL, Credential: credentials.Polar, Header: "Authorization", Prefix: "Bearer ", Timeout: cfg.PolarHTTPTimeout},
 			upstreamPolarSandbox: {BaseURL: cfg.PolarSandboxBaseURL, Credential: credentials.Polar, Header: "Authorization", Prefix: "Bearer ", Timeout: cfg.PolarHTTPTimeout},
-			upstreamLemonSqueezy: {
-				BaseURL: cfg.LemonSqueezyBaseURL, Credential: credentials.LemonSqueezy, Header: "Authorization", Prefix: "Bearer ", Timeout: cfg.LemonSqueezyHTTPTimeout,
-			},
 		},
 		FetchTimeout: cfg.FetchTimeout,
 		Sidecars:     sidecars,
@@ -89,6 +86,4 @@ const (
 	// Polar production and sandbox; ogen picks the one of its billing mode.
 	upstreamPolar        = "polar"
 	upstreamPolarSandbox = "polar_sandbox"
-	// upstreamLemonSqueezy serves ogen releases older than the Polar one.
-	upstreamLemonSqueezy = "lemonsqueezy"
 )
