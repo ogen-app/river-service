@@ -133,9 +133,6 @@ type Config struct {
 	PolarBaseURL        string        `envconfig:"POLAR_BASE_URL"         default:"https://api.polar.sh/v1"`
 	PolarSandboxBaseURL string        `envconfig:"POLAR_SANDBOX_BASE_URL" default:"https://sandbox-api.polar.sh/v1"`
 	PolarHTTPTimeout    time.Duration `envconfig:"POLAR_HTTP_TIMEOUT"     default:"15s"`
-	// Lemon Squeezy's API, for ogen releases older than the Polar one.
-	LemonSqueezyBaseURL     string        `envconfig:"LEMONSQUEEZY_BASE_URL" default:"https://api.lemonsqueezy.com/v1"`
-	LemonSqueezyHTTPTimeout time.Duration `envconfig:"LEMONSQUEEZY_HTTP_TIMEOUT" default:"15s"`
 	// FetchTimeout bounds a fetch of outside content (an image on a scraped
 	// page).
 	FetchTimeout time.Duration `envconfig:"FETCH_TIMEOUT" default:"30s"`

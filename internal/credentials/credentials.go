@@ -24,9 +24,6 @@ const (
 	// Polar is the access token of the billing mode ogen runs in (sandbox or
 	// production); ogen names the matching upstream.
 	Polar = "polar_access_token"
-	// LemonSqueezy is the key of the billing provider before Polar, leased by
-	// ogen releases older than the Polar one.
-	LemonSqueezy = "lemonsqueezy_api_key"
 )
 
 // renewBefore is how long before a lease ends it is renewed.

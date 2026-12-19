@@ -13,6 +13,10 @@ import (
 	"github.com/ogen-app/river-service/internal/queue"
 )
 
+// retiredKinds are jobs.v1 args fields ogen no longer relays: Polar holds a
+// downgrade itself, so nothing applies a scheduled change.
+var retiredKinds = map[string]bool{"billing_apply_scheduled_change": true}
+
 // TestEveryEnqueueKindIsRegistered keeps this build in step with the
 // contract: a jobs.v1 args field with no worker here would sit in ogen's
 // outbox, refused, once ogen relays its kind.
@@ -22,6 +26,9 @@ func TestEveryEnqueueKindIsRegistered(t *testing.T) {
 	fields := oneof.Fields()
 	for i := range fields.Len() {
 		f := fields.Get(i)
+		if retiredKinds[string(f.Name())] {
+			continue
+		}
 		req := &jobsv1.EnqueueRequest{}
 		m := req.ProtoReflect()
 		m.Set(f, protoreflect.ValueOfMessage(m.NewField(f).Message()))
@@ -68,8 +75,8 @@ func TestCatchUpSweepsAndChildren(t *testing.T) {
 	registerBrandDistill(reg, d, &fakeMaintenance{})
 	// WEEKLY_REPORT_CHECK_EVERY is zero here, so only the billing reconcile,
 	// the payments sync, the webhook prune and the brand expiry are scheduled.
-	if reg.Len() != 9 || len(reg.PeriodicJobs()) != 4 {
-		t.Errorf("kinds %d, periodic %d; want 9 and 4", reg.Len(), len(reg.PeriodicJobs()))
+	if reg.Len() != 8 || len(reg.PeriodicJobs()) != 4 {
+		t.Errorf("kinds %d, periodic %d; want 8 and 4", reg.Len(), len(reg.PeriodicJobs()))
 	}
 	// ogen registers the payments sync's steps under this kind
 	// (queues.BillingSyncPaymentsKind); any other name gets UNIMPLEMENTED.

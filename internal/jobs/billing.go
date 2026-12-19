@@ -5,27 +5,11 @@ import (
 
 	"github.com/riverqueue/river"
 
-	jobsv1 "github.com/ogen-app/river-service/gen/jobs/v1"
 	"github.com/ogen-app/river-service/internal/config"
 	"github.com/ogen-app/river-service/internal/queue"
 )
 
 // --- billing ---------------------------------------------------------------
-
-// BillingApplyScheduledChangeArgs advanced a Lemon Squeezy plan change in two
-// timed steps. Polar holds a downgrade itself, so ogen no longer queues it and
-// answers any job still queued as done.
-type BillingApplyScheduledChangeArgs struct {
-	ChangeID string `json:"change_id"`
-}
-
-func (BillingApplyScheduledChangeArgs) Kind() string { return "billing_apply_scheduled_change" }
-
-// InsertOpts retry provider failures; ogen fails the change on the last
-// attempt.
-func (BillingApplyScheduledChangeArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: 5}
-}
 
 // BillingReconcileArgs is the periodic re-sync behind the billing provider's
 // webhooks. ogen does the part in its own tables and answers with one
@@ -79,9 +63,6 @@ func (BillingWebhookEventsSweepArgs) InsertOpts() river.InsertOpts { return swee
 const billingWebhookSweepEvery = 24 * time.Hour
 
 func registerBilling(reg *queue.Registry, cfg *config.Config, d stepDeps, maintenance Maintenance) {
-	queue.Register(reg, newStepWorker[BillingApplyScheduledChangeArgs](d, 0), func(m *jobsv1.BillingApplyScheduledChangeArgs) BillingApplyScheduledChangeArgs {
-		return BillingApplyScheduledChangeArgs{ChangeID: m.GetChangeId()}
-	})
 	queue.RegisterPeriodic(reg, newStepWorker[BillingReconcileArgs](d, 0), cfg.BillingReconcileInterval, BillingReconcileArgs{})
 	queue.RegisterInternal(reg, newStepWorker[BillingResyncSubscriptionArgs](d, 0))
 	d.children.build[BillingResyncSubscriptionArgs{}.Kind()] = childOf[BillingResyncSubscriptionArgs]()
