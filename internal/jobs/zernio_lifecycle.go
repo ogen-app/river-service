@@ -73,7 +73,7 @@ func (CleanupZernioConnectSessionsArgs) InsertOpts() river.InsertOpts { return s
 const connectSessionCleanupEvery = 15 * time.Minute
 
 // SweepConnectInvitesArgs tells a connect link's creator once that it expired
-// unused, and closes the sign-ins revoked links left open.
+// unused.
 type SweepConnectInvitesArgs struct{}
 
 func (SweepConnectInvitesArgs) Kind() string                 { return "sweep_connect_invites" }
