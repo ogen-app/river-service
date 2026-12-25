@@ -72,6 +72,17 @@ func (CleanupZernioConnectSessionsArgs) InsertOpts() river.InsertOpts { return s
 // connectSessionCleanupEvery is that sweep's cadence, as in ogen.
 const connectSessionCleanupEvery = 15 * time.Minute
 
+// SweepConnectInvitesArgs tells a connect link's creator once that it expired
+// unused, and closes the sign-ins revoked links left open.
+type SweepConnectInvitesArgs struct{}
+
+func (SweepConnectInvitesArgs) Kind() string                 { return "sweep_connect_invites" }
+func (SweepConnectInvitesArgs) InsertOpts() river.InsertOpts { return sweepOpts() }
+
+// connectInviteSweepEvery is that sweep's cadence: an expiry notice an hour
+// late is fine.
+const connectInviteSweepEvery = time.Hour
+
 func registerZernioLifecycle(reg *queue.Registry, cfg *config.Config, d stepDeps, maintenance Maintenance) {
 	queue.Register(reg, newStepWorker[BootstrapZernioProfileArgs](d, 0), func(m *jobsv1.BootstrapZernioProfileArgs) BootstrapZernioProfileArgs {
 		return BootstrapZernioProfileArgs{TenantID: m.GetTenantId()}
@@ -83,4 +94,5 @@ func registerZernioLifecycle(reg *queue.Registry, cfg *config.Config, d stepDeps
 	queue.RegisterInternal(reg, newStepWorker[ExpiringConnectionsTenantArgs](d, 0))
 	d.children.build[ExpiringConnectionsTenantArgs{}.Kind()] = childOf[ExpiringConnectionsTenantArgs]()
 	queue.RegisterPeriodic(reg, &sweepWorker[CleanupZernioConnectSessionsArgs]{rpc: maintenance}, connectSessionCleanupEvery, CleanupZernioConnectSessionsArgs{})
+	queue.RegisterPeriodic(reg, &sweepWorker[SweepConnectInvitesArgs]{rpc: maintenance}, connectInviteSweepEvery, SweepConnectInvitesArgs{})
 }
