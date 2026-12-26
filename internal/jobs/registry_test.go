@@ -64,6 +64,12 @@ func TestCatchUpKindsCarryTheirFields(t *testing.T) {
 	if args.(TeardownZernioProfileArgs).Reason != "trial_unpaid" {
 		t.Fatalf("teardown args = %+v", args)
 	}
+
+	// ogen asks for one workspace's health check after an account connects.
+	args, _, _ = reg.Args(&jobsv1.EnqueueRequest{Args: &jobsv1.EnqueueRequest_DetectExpiringConnectionsTenant{DetectExpiringConnectionsTenant: &jobsv1.DetectExpiringConnectionsTenantArgs{TenantId: "t1", ProfileId: "p1"}}})
+	if got := args.(ExpiringConnectionsTenantArgs); got != (ExpiringConnectionsTenantArgs{TenantID: "t1", ProfileID: "p1"}) {
+		t.Fatalf("health check args = %+v", got)
+	}
 }
 
 func TestCatchUpSweepsAndChildren(t *testing.T) {
