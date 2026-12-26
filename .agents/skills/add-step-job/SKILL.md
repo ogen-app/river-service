@@ -14,6 +14,8 @@ river-service holds no domain logic. Every kind is one of:
 | **Maintenance sweep** — touches only ogen's tables | `&sweepWorker[A]{rpc: maintenance}` | an entry in `MaintenanceTasks` |
 | **Internal child** — fanned out by a sweep | `queue.RegisterInternal` + `d.children.build[kind]` | a step kind ogen emits in `StepDone.Enqueue` |
 
+A child that ogen also enqueues on its own (`build_weekly_report`, `detect_expiring_connections_tenant`) needs a jobs.v1 args message. Register it with `queue.Register` instead of `queue.RegisterInternal`, and keep its `d.children.build[kind]` entry.
+
 The ogen half is described by ogen's `add-river-job` skill. Do that first.
 
 ## Step 1: The args type

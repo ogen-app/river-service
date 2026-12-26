@@ -43,7 +43,9 @@ type DetectExpiringConnectionsArgs struct{}
 func (DetectExpiringConnectionsArgs) Kind() string                 { return "detect_expiring_connections" }
 func (DetectExpiringConnectionsArgs) InsertOpts() river.InsertOpts { return sweepOpts() }
 
-// ExpiringConnectionsTenantArgs checks one tenant's account health.
+// ExpiringConnectionsTenantArgs checks one tenant's account health. The sweep
+// fans out into these; ogen also enqueues one after an account connects, so a
+// reconnected account's health is fresh before the next sweep.
 type ExpiringConnectionsTenantArgs struct {
 	TenantID  string `json:"tenant_id"`
 	ProfileID string `json:"profile_id"`
@@ -91,7 +93,9 @@ func registerZernioLifecycle(reg *queue.Registry, cfg *config.Config, d stepDeps
 		return TeardownZernioProfileArgs{TenantID: m.GetTenantId(), Reason: m.GetReason()}
 	})
 	queue.RegisterPeriodic(reg, newStepWorker[DetectExpiringConnectionsArgs](d, 0), cfg.ZernioHealthCheckInterval, DetectExpiringConnectionsArgs{})
-	queue.RegisterInternal(reg, newStepWorker[ExpiringConnectionsTenantArgs](d, 0))
+	queue.Register(reg, newStepWorker[ExpiringConnectionsTenantArgs](d, 0), func(m *jobsv1.DetectExpiringConnectionsTenantArgs) ExpiringConnectionsTenantArgs {
+		return ExpiringConnectionsTenantArgs{TenantID: m.GetTenantId(), ProfileID: m.GetProfileId()}
+	})
 	d.children.build[ExpiringConnectionsTenantArgs{}.Kind()] = childOf[ExpiringConnectionsTenantArgs]()
 	queue.RegisterPeriodic(reg, &sweepWorker[CleanupZernioConnectSessionsArgs]{rpc: maintenance}, connectSessionCleanupEvery, CleanupZernioConnectSessionsArgs{})
 	queue.RegisterPeriodic(reg, &sweepWorker[SweepConnectInvitesArgs]{rpc: maintenance}, connectInviteSweepEvery, SweepConnectInvitesArgs{})
