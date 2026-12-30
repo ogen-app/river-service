@@ -40,6 +40,11 @@ type SendEmailArgs struct {
 	// Report is a weekly report as JSON. It is ogen's: this service only
 	// passes it back.
 	Report json.RawMessage `json:"report,omitempty"`
+	// ContactID and Topic are ogen's marketing contact and email topic; this
+	// service only passes them back, so the topic gate and per-topic
+	// unsubscribe link see them.
+	ContactID string `json:"contact_id,omitempty"`
+	Topic     string `json:"topic,omitempty"`
 }
 
 func (SendEmailArgs) Kind() string { return "send_email" }
@@ -55,6 +60,7 @@ func (a SendEmailArgs) proto() *jobsv1.SendEmailArgs {
 	return &jobsv1.SendEmailArgs{
 		UserId: a.UserID, TenantId: a.TenantID, TemplateKey: a.TemplateKey, EmailKind: a.EmailKind,
 		IdempotencyKey: a.IdempotencyKey, ToEmail: a.ToEmail, ToName: a.ToName, Vars: a.Vars, Report: a.Report,
+		ContactId: a.ContactID, Topic: a.Topic,
 	}
 }
 
@@ -62,7 +68,7 @@ func sendEmailArgs(m *jobsv1.SendEmailArgs) SendEmailArgs {
 	return SendEmailArgs{
 		UserID: m.GetUserId(), TenantID: m.GetTenantId(), TemplateKey: m.GetTemplateKey(), EmailKind: m.GetEmailKind(),
 		IdempotencyKey: m.GetIdempotencyKey(), ToEmail: m.GetToEmail(), ToName: m.GetToName(), Vars: m.GetVars(),
-		Report: m.GetReport(),
+		Report: m.GetReport(), ContactID: m.GetContactId(), Topic: m.GetTopic(),
 	}
 }
 
