@@ -26,6 +26,10 @@ const emailLogCleanupEvery = time.Hour
 // sendEmailTimeout bounds one attempt: two ogen calls and one Resend call.
 const sendEmailTimeout = 30 * time.Second
 
+// minDefer is the shortest snooze a deferred send takes, so a missing or
+// zero wait can't make the job spin.
+const minDefer = time.Minute
+
 // SendEmailArgs sends one templated email. The fields mirror jobs.v1
 // SendEmailArgs.
 type SendEmailArgs struct {
@@ -45,6 +49,11 @@ type SendEmailArgs struct {
 	// unsubscribe link see them.
 	ContactID string `json:"contact_id,omitempty"`
 	Topic     string `json:"topic,omitempty"`
+	// JourneyID and JourneyStep name ogen's journey and step for a journey
+	// email; this service only passes them back, so ogen can resolve the
+	// step and schedule the next one.
+	JourneyID   string `json:"journey_id,omitempty"`
+	JourneyStep string `json:"journey_step,omitempty"`
 }
 
 func (SendEmailArgs) Kind() string { return "send_email" }
@@ -60,7 +69,7 @@ func (a SendEmailArgs) proto() *jobsv1.SendEmailArgs {
 	return &jobsv1.SendEmailArgs{
 		UserId: a.UserID, TenantId: a.TenantID, TemplateKey: a.TemplateKey, EmailKind: a.EmailKind,
 		IdempotencyKey: a.IdempotencyKey, ToEmail: a.ToEmail, ToName: a.ToName, Vars: a.Vars, Report: a.Report,
-		ContactId: a.ContactID, Topic: a.Topic,
+		ContactId: a.ContactID, Topic: a.Topic, JourneyId: a.JourneyID, JourneyStep: a.JourneyStep,
 	}
 }
 
@@ -69,6 +78,7 @@ func sendEmailArgs(m *jobsv1.SendEmailArgs) SendEmailArgs {
 		UserID: m.GetUserId(), TenantID: m.GetTenantId(), TemplateKey: m.GetTemplateKey(), EmailKind: m.GetEmailKind(),
 		IdempotencyKey: m.GetIdempotencyKey(), ToEmail: m.GetToEmail(), ToName: m.GetToName(), Vars: m.GetVars(),
 		Report: m.GetReport(), ContactID: m.GetContactId(), Topic: m.GetTopic(),
+		JourneyID: m.GetJourneyId(), JourneyStep: m.GetJourneyStep(),
 	}
 }
 
@@ -104,6 +114,13 @@ func (w *sendEmailWorker) Work(ctx context.Context, job *river.Job[SendEmailArgs
 	prep, err := w.ogen.PrepareEmail(ctx, &jobrpcv1.PrepareEmailRequest{Args: args})
 	if err != nil {
 		return retryLater(ctx, job.Kind, err)
+	}
+	if d := prep.GetDefer(); d != nil {
+		// Not yet, e.g. a step of a paused journey: ogen is asked again
+		// after the wait it named.
+		slog.InfoContext(ctx, "send_email deferred by ogen", logging.AttrComponent, "jobs.send_email",
+			"template", job.Args.TemplateKey, "after", d.GetAfter().AsDuration(), "reason", d.GetReason())
+		return river.JobSnooze(max(d.GetAfter().AsDuration(), minDefer))
 	}
 	msg := prep.GetSend()
 	if msg == nil {

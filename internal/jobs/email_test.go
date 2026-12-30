@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	jobrpcv1 "github.com/ogen-app/river-service/gen/jobrpc/v1"
 	jobsv1 "github.com/ogen-app/river-service/gen/jobs/v1"
@@ -77,7 +79,9 @@ func TestSendEmailWorker(t *testing.T) {
 		wantSends   int
 		wantOutcome jobrpcv1.EmailOutcome
 		wantSnooze  bool
-		wantErr     bool
+		// wantSnoozeFor, when set, is the snooze the job must take.
+		wantSnoozeFor time.Duration
+		wantErr       bool
 	}{
 		{name: "sent", ogen: &fakeEmailJobs{prepare: toSend()}, keys: fakeKeys{key: "re_1"}, mailer: &fakeMailer{id: "msg_1"},
 			wantSends: 1, wantOutcome: jobrpcv1.EmailOutcome_EMAIL_OUTCOME_SENT},
@@ -91,6 +95,12 @@ func TestSendEmailWorker(t *testing.T) {
 		{name: "resend down", ogen: &fakeEmailJobs{prepare: toSend()}, keys: fakeKeys{key: "re_1"},
 			mailer:    &fakeMailer{err: &resend.Error{Status: 503, Transient: true}},
 			wantSends: 1, wantErr: true},
+		{name: "deferred by ogen", ogen: &fakeEmailJobs{prepare: &jobrpcv1.PrepareEmailResponse{Result: &jobrpcv1.PrepareEmailResponse_Defer{
+			Defer: &jobrpcv1.EmailDefer{After: durationpb.New(15 * time.Minute), Reason: "journey paused"}}}},
+			keys: fakeKeys{key: "re_1"}, mailer: &fakeMailer{}, wantSnooze: true, wantSnoozeFor: 15 * time.Minute},
+		{name: "deferred with no wait", ogen: &fakeEmailJobs{prepare: &jobrpcv1.PrepareEmailResponse{Result: &jobrpcv1.PrepareEmailResponse_Defer{
+			Defer: &jobrpcv1.EmailDefer{}}}},
+			keys: fakeKeys{key: "re_1"}, mailer: &fakeMailer{}, wantSnooze: true, wantSnoozeFor: time.Minute},
 		{name: "ogen busy", ogen: &fakeEmailJobs{prepareErr: status.Error(codes.ResourceExhausted, "limit")}, mailer: &fakeMailer{},
 			wantSnooze: true},
 		{name: "key lease unreachable", ogen: &fakeEmailJobs{prepare: toSend()}, keys: fakeKeys{err: status.Error(codes.Unavailable, "down")},
@@ -101,9 +111,12 @@ func TestSendEmailWorker(t *testing.T) {
 			w := &sendEmailWorker{ogen: tt.ogen, keys: tt.keys, mailer: tt.mailer}
 			err := w.Work(t.Context(), emailJob())
 
-			_, snoozed := errors.AsType[*rivertype.JobSnoozeError](err)
+			snooze, snoozed := errors.AsType[*rivertype.JobSnoozeError](err)
 			if snoozed != tt.wantSnooze {
 				t.Fatalf("Work() = %v, want snooze %v", err, tt.wantSnooze)
+			}
+			if tt.wantSnoozeFor > 0 && snooze.Duration != tt.wantSnoozeFor {
+				t.Fatalf("snoozed %s, want %s", snooze.Duration, tt.wantSnoozeFor)
 			}
 			if !tt.wantSnooze && (err != nil) != tt.wantErr {
 				t.Fatalf("Work() = %v, want error %v", err, tt.wantErr)
@@ -210,10 +223,12 @@ func TestSendEmailLastAttemptRecordsTheFailure(t *testing.T) {
 	}
 }
 
-// TestSendEmailArgsCarryContactAndTopic checks the marketing contact and
-// topic survive the job's stored JSON args, so ogen's topic gate sees them.
+// TestSendEmailArgsCarryContactAndTopic checks the marketing contact, topic
+// and journey step survive the job's stored JSON args, so ogen's topic gate
+// and journeys see them.
 func TestSendEmailArgsCarryContactAndTopic(t *testing.T) {
-	in := &jobsv1.SendEmailArgs{TemplateKey: "drip_day2", EmailKind: "marketing", ContactId: "c1", Topic: "tips_onboarding"}
+	in := &jobsv1.SendEmailArgs{TemplateKey: "drip_day2", EmailKind: "marketing", ContactId: "c1", Topic: "tips_onboarding",
+		JourneyId: "ej-onboarding", JourneyStep: "s-day2"}
 	stored, err := json.Marshal(sendEmailArgs(in))
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +237,8 @@ func TestSendEmailArgsCarryContactAndTopic(t *testing.T) {
 	if err := json.Unmarshal(stored, &loaded); err != nil {
 		t.Fatal(err)
 	}
-	if out := loaded.proto(); out.GetContactId() != "c1" || out.GetTopic() != "tips_onboarding" {
+	if out := loaded.proto(); out.GetContactId() != "c1" || out.GetTopic() != "tips_onboarding" ||
+		out.GetJourneyId() != "ej-onboarding" || out.GetJourneyStep() != "s-day2" {
 		t.Fatalf("round trip through %s = %v", stored, out)
 	}
 }
