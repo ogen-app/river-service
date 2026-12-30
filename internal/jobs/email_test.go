@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	jobrpcv1 "github.com/ogen-app/river-service/gen/jobrpc/v1"
+	jobsv1 "github.com/ogen-app/river-service/gen/jobs/v1"
 	"github.com/ogen-app/river-service/internal/resend"
 )
 
@@ -205,5 +206,15 @@ func TestSendEmailLastAttemptRecordsTheFailure(t *testing.T) {
 	}
 	if len(ogen.recorded) != 1 || ogen.recorded[0].GetOutcome() != jobrpcv1.EmailOutcome_EMAIL_OUTCOME_FAILED || ogen.recorded[0].GetError() == "" {
 		t.Fatalf("recorded %v, want one failed outcome with the error", ogen.recorded)
+	}
+}
+
+// TestSendEmailArgsCarryContactAndTopic checks the marketing contact and
+// topic survive the job's JSON args, so ogen's topic gate sees them.
+func TestSendEmailArgsCarryContactAndTopic(t *testing.T) {
+	in := &jobsv1.SendEmailArgs{TemplateKey: "drip_day2", EmailKind: "marketing", ContactId: "c1", Topic: "tips_onboarding"}
+	out := sendEmailArgs(in).proto()
+	if out.GetContactId() != "c1" || out.GetTopic() != "tips_onboarding" {
+		t.Fatalf("round trip = %v", out)
 	}
 }
