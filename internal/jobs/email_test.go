@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -210,11 +211,18 @@ func TestSendEmailLastAttemptRecordsTheFailure(t *testing.T) {
 }
 
 // TestSendEmailArgsCarryContactAndTopic checks the marketing contact and
-// topic survive the job's JSON args, so ogen's topic gate sees them.
+// topic survive the job's stored JSON args, so ogen's topic gate sees them.
 func TestSendEmailArgsCarryContactAndTopic(t *testing.T) {
 	in := &jobsv1.SendEmailArgs{TemplateKey: "drip_day2", EmailKind: "marketing", ContactId: "c1", Topic: "tips_onboarding"}
-	out := sendEmailArgs(in).proto()
-	if out.GetContactId() != "c1" || out.GetTopic() != "tips_onboarding" {
-		t.Fatalf("round trip = %v", out)
+	stored, err := json.Marshal(sendEmailArgs(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded SendEmailArgs
+	if err := json.Unmarshal(stored, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	if out := loaded.proto(); out.GetContactId() != "c1" || out.GetTopic() != "tips_onboarding" {
+		t.Fatalf("round trip through %s = %v", stored, out)
 	}
 }
