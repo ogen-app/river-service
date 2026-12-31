@@ -22,10 +22,14 @@ const (
 	QueueAudio    = "audio"
 	QueueImage    = "image"
 	QueueIngest   = "ingest"
+	// QueueBulkEmail sends marketing broadcasts' emails, paced under the
+	// provider's rate limit, so transactional email on QueueDefault never
+	// waits behind a broadcast.
+	QueueBulkEmail = "bulk_email"
 )
 
 // knownQueues are the queues a service may be asked to work.
-var knownQueues = []string{QueueDefault, QueueAnalysis, QueueAudio, QueueImage, QueueIngest}
+var knownQueues = []string{QueueDefault, QueueAnalysis, QueueAudio, QueueImage, QueueIngest, QueueBulkEmail}
 
 // minCancelMargin is the least time the shutdown leaves between River
 // cancelling running jobs and giving up on the stop, so cancelled jobs can
@@ -48,11 +52,16 @@ type Config struct {
 	RiverQueues []string `envconfig:"RIVER_QUEUES" default:"default"`
 	// Per-queue workers on each replica. A queue not in RiverQueues ignores its
 	// setting.
-	DefaultWorkers  int `envconfig:"JOB_WORKERS" default:"4"`
-	AnalysisWorkers int `envconfig:"ANALYSIS_JOB_WORKERS" default:"4"`
-	AudioWorkers    int `envconfig:"AUDIO_JOB_WORKERS" default:"2"`
-	ImageWorkers    int `envconfig:"IMAGE_JOB_WORKERS" default:"2"`
-	IngestWorkers   int `envconfig:"INGEST_JOB_WORKERS" default:"2"`
+	DefaultWorkers   int `envconfig:"JOB_WORKERS" default:"4"`
+	AnalysisWorkers  int `envconfig:"ANALYSIS_JOB_WORKERS" default:"4"`
+	AudioWorkers     int `envconfig:"AUDIO_JOB_WORKERS" default:"2"`
+	ImageWorkers     int `envconfig:"IMAGE_JOB_WORKERS" default:"2"`
+	IngestWorkers    int `envconfig:"INGEST_JOB_WORKERS" default:"2"`
+	BulkEmailWorkers int `envconfig:"BULK_EMAIL_JOB_WORKERS" default:"2"`
+	// BulkEmailPerSecond paces each replica's broadcast sends. Resend's
+	// default rate limit is 2 requests a second for the whole account,
+	// transactional email included, which retries a 429.
+	BulkEmailPerSecond float64 `envconfig:"BULK_EMAIL_PER_SECOND" default:"2"`
 
 	// On SIGTERM running jobs get SoftStopTimeout to finish; any still running
 	// are then cancelled and rescheduled, and the stop gives up at
@@ -230,11 +239,12 @@ func (c *Config) EffectiveSoftStop() time.Duration {
 // QueueWorkers returns the worker count of each queue this service works.
 func (c *Config) QueueWorkers() map[string]int {
 	all := map[string]int{
-		QueueDefault:  c.DefaultWorkers,
-		QueueAnalysis: c.AnalysisWorkers,
-		QueueAudio:    c.AudioWorkers,
-		QueueImage:    c.ImageWorkers,
-		QueueIngest:   c.IngestWorkers,
+		QueueDefault:   c.DefaultWorkers,
+		QueueAnalysis:  c.AnalysisWorkers,
+		QueueAudio:     c.AudioWorkers,
+		QueueImage:     c.ImageWorkers,
+		QueueIngest:    c.IngestWorkers,
+		QueueBulkEmail: c.BulkEmailWorkers,
 	}
 	out := make(map[string]int, len(c.RiverQueues))
 	for _, q := range c.RiverQueues {

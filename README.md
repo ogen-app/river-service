@@ -21,7 +21,8 @@ is refused by `Enqueue` with `UNIMPLEMENTED`, and ogen keeps it in its outbox.
 | Family | Kinds | State |
 | --- | --- | --- |
 | Housekeeping | `cleanup_post_logs`, `cleanup_notifications`, `cleanup_login_security`, `cleanup_plugin_pairings`, `sweep_pending_uploads`, `backfill_display_copies`, `cleanup_feedback_attachments`, `feedback_reply_emails` | Scheduled here; each pass runs in ogen via `MaintenanceService.Run` |
-| Email | `send_email`, `cleanup_email_logs` | ogen prepares and renders (`EmailJobService.PrepareEmail`), river-service sends through Resend with a leased key, ogen records the outcome (`RecordEmailOutcome`). The log sweep runs in ogen. |
+| Email | `send_email`, `cleanup_email_logs` | ogen prepares and renders (`EmailJobService.PrepareEmail`), river-service sends through Resend with a leased key, ogen records the outcome (`RecordEmailOutcome`). The log sweep runs in ogen. A broadcast's emails (`broadcast_id` set) go to the `bulk_email` queue, paced by `BULK_EMAIL_PER_SECOND`, so transactional email on `default` never waits behind one. |
+| Broadcasts | `broadcast_dispatch` (fans out into `send_email`) | Scheduling a marketing broadcast queues its first page for the broadcast's time. Each page asks ogen for the next 500 recipients and comes back with a `send_email` child each, plus the next page while any are left. |
 | Harbor webhook | `notify_harbor_tenant_registered`, `notify_harbor_receipt_received` | Runs here; one worker posts each event to `HARBOR_WEBHOOK_URL` signed with a key leased from ogen. The payload is the event and one id (`tenant.registered` with the tenant id, `receipt.received` with the Resend email id); no email content rides in the job. |
 | Zernio lifecycle | `bootstrap_zernio_profile`, `teardown_zernio_profile`, `detect_expiring_connections` (fans out into `detect_expiring_connections_tenant`, which ogen also enqueues after an account connects), `cleanup_zernio_connect_sessions`, `sweep_connect_invites` | Step-run jobs (below): Zernio calls go out from here with a key leased from ogen, and ogen plans each one and applies the result (`JobStepService.Step`). The connect-session sweep (every 15 minutes) and the hourly connect-link sweep, which tells a link's creator once that it expired unused, run in ogen. |
 | Publishing | `submit_post_to_zernio`, `poll_zernio_status`, `cancel_zernio_job`, `withdraw_zernio_post`, `post_first_comment` | Step-run jobs. Submit streams each attachment from storage to Zernio (presign, then a media transfer). Polls snooze themselves until the post is published or fails. Withdrawing a post cancels its pending polls. |
@@ -84,8 +85,9 @@ job ogen enqueues reaches this service through ogen's outbox.
 | `DATABASE_DSN` | required | ogen's Postgres cluster, logging in as the `river_service` role |
 | `DB_MAX_CONNS` | `10` | Connection pool size per replica. Keep replicas × this within the role's `CONNECTION LIMIT`. |
 | `RIVER_SCHEMA` | `river_service` | Schema holding River's tables and the enqueue keys. Must exist and belong to the role. |
-| `RIVER_QUEUES` | `default` | Queues this service works: `default`, `analysis`, `audio`, `image`, `ingest` |
-| `JOB_WORKERS` / `ANALYSIS_JOB_WORKERS` / `AUDIO_JOB_WORKERS` / `IMAGE_JOB_WORKERS` / `INGEST_JOB_WORKERS` | `4` / `4` / `2` / `2` / `2` | Workers per queue on each replica |
+| `RIVER_QUEUES` | `default` | Queues this service works: `default`, `analysis`, `audio`, `image`, `ingest`, `bulk_email` |
+| `JOB_WORKERS` / `ANALYSIS_JOB_WORKERS` / `AUDIO_JOB_WORKERS` / `IMAGE_JOB_WORKERS` / `INGEST_JOB_WORKERS` / `BULK_EMAIL_JOB_WORKERS` | `4` / `4` / `2` / `2` / `2` / `2` | Workers per queue on each replica |
+| `BULK_EMAIL_PER_SECOND` | `2` | Broadcast sends per second on each replica working `bulk_email`; `0` doesn't pace. Resend's default limit is 2 requests a second for the whole account, transactional email included (a 429 is retried), so replicas × this should stay under the account's limit. |
 | `SOFT_STOP_TIMEOUT` | `240s` | Time running jobs get to finish on shutdown before they are cancelled and rescheduled. Kept at least 15s below `SHUTDOWN_TIMEOUT`. |
 | `SHUTDOWN_TIMEOUT` | `270s` | When the stop gives up. Must be below `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`. |
 | `RESCUE_STUCK_JOBS_AFTER` | `30m` | When a job left running by a dead replica is retried. Must exceed the longest attempt timeout. |
@@ -123,7 +125,7 @@ Two services run the same image:
 
 | Service | `RIVER_QUEUES` | `GRPC_ADDR` | Public domain |
 | --- | --- | --- | --- |
-| `river-service` | `default,analysis` | `:9092` | none (private network only) |
+| `river-service` | `default,analysis,bulk_email` | `:9092` | none (private network only) |
 | `river-service-heavy` | `audio,image,ingest` | empty | none |
 
 Both share one River schema, so the light service's `JobService` enqueues jobs

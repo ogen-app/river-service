@@ -13,6 +13,7 @@ import (
 
 	jobrpcv1 "github.com/ogen-app/river-service/gen/jobrpc/v1"
 	jobsv1 "github.com/ogen-app/river-service/gen/jobs/v1"
+	"github.com/ogen-app/river-service/internal/config"
 	"github.com/ogen-app/river-service/internal/credentials"
 	"github.com/ogen-app/river-service/internal/logging"
 	"github.com/ogen-app/river-service/internal/ogenrpc"
@@ -54,15 +55,23 @@ type SendEmailArgs struct {
 	// step and schedule the next one.
 	JourneyID   string `json:"journey_id,omitempty"`
 	JourneyStep string `json:"journey_step,omitempty"`
+	// BroadcastID marks one recipient's copy of a marketing broadcast. It
+	// goes to the bulk_email queue, paced under the provider's rate limit.
+	BroadcastID string `json:"broadcast_id,omitempty"`
 }
 
 func (SendEmailArgs) Kind() string { return "send_email" }
 
 // InsertOpts matches ogen's: five attempts, and an identical job waiting is
 // not queued twice. Resend's idempotency key and ogen's email-log index are
-// the hard guarantees against a double send.
-func (SendEmailArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: 5, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+// the hard guarantees against a double send. A broadcast's emails go to the
+// bulk_email queue, so transactional email never waits behind them.
+func (a SendEmailArgs) InsertOpts() river.InsertOpts {
+	opts := river.InsertOpts{MaxAttempts: 5, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+	if a.BroadcastID != "" {
+		opts.Queue = config.QueueBulkEmail
+	}
+	return opts
 }
 
 func (a SendEmailArgs) proto() *jobsv1.SendEmailArgs {
@@ -70,6 +79,7 @@ func (a SendEmailArgs) proto() *jobsv1.SendEmailArgs {
 		UserId: a.UserID, TenantId: a.TenantID, TemplateKey: a.TemplateKey, EmailKind: a.EmailKind,
 		IdempotencyKey: a.IdempotencyKey, ToEmail: a.ToEmail, ToName: a.ToName, Vars: a.Vars, Report: a.Report,
 		ContactId: a.ContactID, Topic: a.Topic, JourneyId: a.JourneyID, JourneyStep: a.JourneyStep,
+		BroadcastId: a.BroadcastID,
 	}
 }
 
@@ -78,7 +88,7 @@ func sendEmailArgs(m *jobsv1.SendEmailArgs) SendEmailArgs {
 		UserID: m.GetUserId(), TenantID: m.GetTenantId(), TemplateKey: m.GetTemplateKey(), EmailKind: m.GetEmailKind(),
 		IdempotencyKey: m.GetIdempotencyKey(), ToEmail: m.GetToEmail(), ToName: m.GetToName(), Vars: m.GetVars(),
 		Report: m.GetReport(), ContactID: m.GetContactId(), Topic: m.GetTopic(),
-		JourneyID: m.GetJourneyId(), JourneyStep: m.GetJourneyStep(),
+		JourneyID: m.GetJourneyId(), JourneyStep: m.GetJourneyStep(), BroadcastID: m.GetBroadcastId(),
 	}
 }
 
@@ -105,6 +115,8 @@ type sendEmailWorker struct {
 	ogen   EmailJobs
 	keys   Keys
 	mailer Mailer
+	// bulk paces a broadcast's sends; nil doesn't.
+	bulk *pacer
 }
 
 func (w *sendEmailWorker) Timeout(*river.Job[SendEmailArgs]) time.Duration { return sendEmailTimeout }
@@ -135,6 +147,11 @@ func (w *sendEmailWorker) Work(ctx context.Context, job *river.Job[SendEmailArgs
 	}
 	if key == "" {
 		return w.record(ctx, args, jobrpcv1.EmailOutcome_EMAIL_OUTCOME_SKIPPED_DISABLED, nil, "", "")
+	}
+	if job.Args.BroadcastID != "" {
+		if err := w.bulk.wait(ctx); err != nil {
+			return err
+		}
 	}
 
 	id, err := w.mailer.Send(ctx, key, resend.Message{
@@ -189,7 +206,7 @@ type CleanupEmailLogsArgs struct{}
 func (CleanupEmailLogsArgs) Kind() string                 { return "cleanup_email_logs" }
 func (CleanupEmailLogsArgs) InsertOpts() river.InsertOpts { return sweepOpts() }
 
-func registerEmail(reg *queue.Registry, ogen EmailJobs, maintenance Maintenance, keys Keys, mailer Mailer) {
-	queue.Register(reg, &sendEmailWorker{ogen: ogen, keys: keys, mailer: mailer}, sendEmailArgs)
+func registerEmail(reg *queue.Registry, ogen EmailJobs, maintenance Maintenance, keys Keys, mailer Mailer, bulkPerSecond float64) {
+	queue.Register(reg, &sendEmailWorker{ogen: ogen, keys: keys, mailer: mailer, bulk: newPacer(bulkPerSecond)}, sendEmailArgs)
 	queue.RegisterPeriodic(reg, &sweepWorker[CleanupEmailLogsArgs]{rpc: maintenance}, emailLogCleanupEvery, CleanupEmailLogsArgs{})
 }

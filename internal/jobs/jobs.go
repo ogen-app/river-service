@@ -28,7 +28,7 @@ func Registry(cfg *config.Config, ogen *ogenrpc.Client) *queue.Registry {
 	}
 	registerHousekeeping(reg, cfg, ogen.Maintenance)
 	keys := credentials.NewCache(ogen.Credentials)
-	registerEmail(reg, ogen.Email, ogen.Maintenance, keys, resend.New(cfg.EmailBaseURL, cfg.EmailHTTPTimeout))
+	registerEmail(reg, ogen.Email, ogen.Maintenance, keys, resend.New(cfg.EmailBaseURL, cfg.EmailHTTPTimeout), cfg.BulkEmailPerSecond)
 	registerHarbor(reg, cfg.HarborWebhookURL, keys)
 	steps := stepDeps{ogen: ogen.Steps, actions: newActions(cfg, keys), children: newChildKinds()}
 	registerZernioLifecycle(reg, cfg, steps, ogen.Maintenance)
@@ -39,6 +39,7 @@ func Registry(cfg *config.Config, ogen *ogenrpc.Client) *queue.Registry {
 	registerBrandDistill(reg, steps, ogen.Maintenance)
 	registerPostQuality(reg, cfg, ogen.Maintenance)
 	registerWeeklyReport(reg, cfg, steps)
+	registerBroadcasts(reg, steps)
 	registerBilling(reg, cfg, steps, ogen.Maintenance)
 	return reg
 }
